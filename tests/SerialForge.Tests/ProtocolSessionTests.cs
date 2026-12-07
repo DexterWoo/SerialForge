@@ -283,5 +283,83 @@ namespace SerialForge.Tests
             Assert.True(t1 >= 0);
             Assert.True(t2 >= t1);
         }
+
+        [Fact]
+        public async Task PredicateMatch_RequestUntil_And_FrameReceived_HandleNon1To1ProtocolsCleanly()
+        {
+            var opts = new DelimiterFrameOptions
+            {
+                EndDelimiter = new byte[] { (byte)'\r', (byte)'\n' },
+                IgnoreEmptyFrames = true
+            };
+            using var loopback = new LoopbackTransport(responder: tx =>
+            {
+                string cmd = System.Text.Encoding.ASCII.GetString(tx.ToArray()).Trim();
+                if (cmd == "AT+GMR")
+                    return System.Text.Encoding.ASCII.GetBytes("+RING\r\nVER:2.5.0\r\n");
+                if (cmd == "AT+CWLAP")
+                    return System.Text.Encoding.ASCII.GetBytes("+CWLAP:AP1\r\n+RING\r\n+CWLAP:AP2\r\nOK\r\n");
+                if (cmd == "AT+FLOOD")
+                    return System.Text.Encoding.ASCII.GetBytes("L1\r\nL2\r\nL3\r\n");
+                return null;
+            });
+            var encoder = new DelimiterFrameEncoder(null, opts.EndDelimiter);
+            var decoder = new DelimiterFrameDecoder(opts);
+
+            await loopback.OpenAsync();
+            using var session = new ProtocolSession(loopback, decoder, encoder);
+
+            var allFrames = new List<string>();
+            var urcs = new List<string>();
+            session.FrameReceived += (in FrameView f) => allFrames.Add(BinarySpanPrimitives.ReadAscii(f.Frame));
+            session.UnsolicitedFrameReceived += (in FrameView f) => urcs.Add(BinarySpanPrimitives.ReadAscii(f.Frame));
+
+            // 1. Per-request predicate skips +RING URC and captures VER: response
+            string ver = await session.RequestAsync(
+                System.Text.Encoding.ASCII.GetBytes("AT+GMR"),
+                match: static (in FrameView f) => BinarySpanPrimitives.ReadAscii(f.Frame).StartsWith("VER:", StringComparison.Ordinal),
+                decodeResponse: static (in FrameView f) => BinarySpanPrimitives.ReadAscii(f.Frame),
+                timeoutMs: 2000);
+            Assert.Equal("VER:2.5.0", ver);
+
+            // 2. 1-to-N RequestUntil collects multi-line response until OK while +RING routes to unsolicited
+            List<string> lines = await session.RequestUntilAsync(
+                System.Text.Encoding.ASCII.GetBytes("AT+CWLAP"),
+                match: static (in FrameView f) => !BinarySpanPrimitives.ReadAscii(f.Frame).StartsWith("+RING", StringComparison.Ordinal),
+                isTerminal: static (in FrameView f) =>
+                {
+                    string s = BinarySpanPrimitives.ReadAscii(f.Frame);
+                    return s == "OK" || s == "ERROR";
+                },
+                decodeItem: static (in FrameView f) => BinarySpanPrimitives.ReadAscii(f.Frame),
+                maxFrames: 16,
+                timeoutMs: 2000);
+
+            Assert.Equal(new[] { "+CWLAP:AP1", "+CWLAP:AP2", "OK" }, lines);
+            Assert.Equal(new[] { "+RING", "+RING" }, urcs);
+            Assert.Equal(6, allFrames.Count);
+
+            // 3. maxFrames overflow fails cleanly and disposes partial leases without leaking
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                session.RequestUntilAsync(
+                    System.Text.Encoding.ASCII.GetBytes("AT+FLOOD"),
+                    match: static (in FrameView _) => true,
+                    isTerminal: static (in FrameView f) => BinarySpanPrimitives.ReadAscii(f.Frame) == "OK",
+                    maxFrames: 2,
+                    timeoutMs: 2000));
+        }
+
+        [Fact]
+        public void Net40ToModernMigrationHints_ExposeDocumentedObsoleteDiagnostics()
+        {
+            var type = typeof(Net40ToModernMigrationHints);
+            var startMethod = type.GetMethod(nameof(Net40ToModernMigrationHints.Start));
+            Assert.NotNull(startMethod);
+            var obsolete = (ObsoleteAttribute?)Attribute.GetCustomAttribute(startMethod!, typeof(ObsoleteAttribute));
+            Assert.NotNull(obsolete);
+            Assert.True(obsolete!.IsError);
+            Assert.Contains("SFMIG001", obsolete.Message);
+            Assert.Contains("StartAsync", obsolete.Message);
+        }
     }
 }

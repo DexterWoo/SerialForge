@@ -121,6 +121,44 @@ namespace SerialForge.Core.Session
         }
 
         /// <summary>
+        /// Configures status polling using a cross-TFM <see cref="StatusPollRequest"/> factory (1-based poll index)
+        /// compatible with both modern targets and <c>net40</c>.
+        /// </summary>
+        public PolledTransactionBuilder<TState> PollStatus<TState>(
+            Func<int, StatusPollRequest> statusRequestFactory,
+            FrameViewDecoder<TState> decodeStatus)
+        {
+            if (statusRequestFactory == null) throw new ArgumentNullException(nameof(statusRequestFactory));
+            return PollStatus(
+                poll =>
+                {
+                    StatusPollRequest req = statusRequestFactory(poll);
+                    return (req.Payload, req.MatchKey);
+                },
+                decodeStatus);
+        }
+
+        /// <summary>
+        /// Configures status polling using a cross-TFM <see cref="StatusPollRequest"/> factory (1-based poll index)
+        /// and a <see cref="FrameReader"/> decoder.
+        /// </summary>
+        public PolledTransactionBuilder<TState> PollStatus<TState>(
+            Func<int, StatusPollRequest> statusRequestFactory,
+            FrameReaderDecoder<TState> decodeReader,
+            Endianness endianness = Endianness.Little)
+        {
+            if (statusRequestFactory == null) throw new ArgumentNullException(nameof(statusRequestFactory));
+            return PollStatus(
+                poll =>
+                {
+                    StatusPollRequest req = statusRequestFactory(poll);
+                    return (req.Payload, req.MatchKey);
+                },
+                decodeReader,
+                endianness);
+        }
+
+        /// <summary>
         /// Configures status polling using a per-poll factory (1-based poll index) and a <see cref="FrameReader"/> decoder.
         /// </summary>
         public PolledTransactionBuilder<TState> PollStatus<TState>(

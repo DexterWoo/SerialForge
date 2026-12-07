@@ -1,5 +1,6 @@
 using System;
 using SerialForge.Core.Checksums;
+using SerialForge.Core.Compat;
 
 namespace SerialForge.Core.Framing
 {
@@ -22,7 +23,7 @@ namespace SerialForge.Core.Framing
             _frameLength = options.FrameLength;
             _syncHeader = options.SyncHeader != null && options.SyncHeader.Length > 0
                 ? (byte[])options.SyncHeader.Clone()
-                : Array.Empty<byte>();
+                : ArrayCompat.EmptyBytes;
             _padByte = options.PadByte;
             _checksum = options.Checksum;
 
@@ -36,7 +37,7 @@ namespace SerialForge.Core.Framing
         public int GetMaxEncodedLength(int payloadLength) => _frameLength;
 
         /// <inheritdoc />
-        public int Encode(ReadOnlySpan<byte> payload, Span<byte> destination)
+        public int Encode(ReadOnlyByteSpan payload, ByteSpan destination)
         {
             if (payload.Length > _maxPayloadLength)
                 throw new ArgumentOutOfRangeException(nameof(payload), $"Payload {payload.Length}B exceeds capacity {_maxPayloadLength}B.");
@@ -48,7 +49,7 @@ namespace SerialForge.Core.Framing
 
             if (_syncHeader.Length > 0)
             {
-                _syncHeader.CopyTo(frame);
+                _syncHeader.AsSpan().CopyTo(frame);
             }
 
             if (!payload.IsEmpty)

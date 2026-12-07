@@ -41,8 +41,16 @@ namespace SerialForge.Core.Checksums
             }
         }
 
+        internal static byte GetWireByte(uint value, int width, int index, Endianness endianness)
+        {
+            int shift = endianness == Endianness.Little
+                ? index * 8
+                : (width - 1 - index) * 8;
+            return unchecked((byte)(value >> shift));
+        }
+
         /// <summary>Computes an 8-bit unsigned sum over <paramref name="data"/>.</summary>
-        public static byte ComputeSum8(ReadOnlySpan<byte> data)
+        public static byte ComputeSum8(ReadOnlyByteSpan data)
         {
             byte acc = 0;
             for (int i = 0; i < data.Length; i++) acc = unchecked((byte)(acc + data[i]));
@@ -50,7 +58,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes an 8-bit XOR parity over <paramref name="data"/>.</summary>
-        public static byte ComputeXor8(ReadOnlySpan<byte> data)
+        public static byte ComputeXor8(ReadOnlyByteSpan data)
         {
             byte acc = 0;
             for (int i = 0; i < data.Length; i++) acc ^= data[i];
@@ -58,11 +66,11 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes an 8-bit two's complement checksum over <paramref name="data"/>.</summary>
-        public static byte ComputeTwosComplement8(ReadOnlySpan<byte> data) =>
+        public static byte ComputeTwosComplement8(ReadOnlyByteSpan data) =>
             unchecked((byte)(~ComputeSum8(data) + 1));
 
         /// <summary>Computes a 16-bit unsigned sum over <paramref name="data"/>.</summary>
-        public static ushort ComputeSum16(ReadOnlySpan<byte> data)
+        public static ushort ComputeSum16(ReadOnlyByteSpan data)
         {
             ushort acc = 0;
             for (int i = 0; i < data.Length; i++) acc = unchecked((ushort)(acc + data[i]));
@@ -70,7 +78,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes CRC-8/SMBus (poly 0x07, init 0x00) over <paramref name="data"/>.</summary>
-        public static byte ComputeCrc8(ReadOnlySpan<byte> data)
+        public static byte ComputeCrc8(ReadOnlyByteSpan data)
         {
             byte crc = 0x00;
             for (int i = 0; i < data.Length; i++) crc = s_crc8Table[crc ^ data[i]];
@@ -78,7 +86,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes CRC-8/Maxim-DOW (poly 0x31 reflected, init 0x00) over <paramref name="data"/>.</summary>
-        public static byte ComputeCrc8Maxim(ReadOnlySpan<byte> data)
+        public static byte ComputeCrc8Maxim(ReadOnlyByteSpan data)
         {
             byte crc = 0x00;
             for (int i = 0; i < data.Length; i++) crc = s_crc8MaximTable[crc ^ data[i]];
@@ -86,7 +94,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes CRC-16/Modbus (poly 0xA001 reflected, init 0xFFFF) over <paramref name="data"/>.</summary>
-        public static ushort ComputeCrc16Modbus(ReadOnlySpan<byte> data)
+        public static ushort ComputeCrc16Modbus(ReadOnlyByteSpan data)
         {
             ushort crc = 0xFFFF;
             for (int i = 0; i < data.Length; i++)
@@ -97,7 +105,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) over <paramref name="data"/>.</summary>
-        public static ushort ComputeCrc16CcittFalse(ReadOnlySpan<byte> data)
+        public static ushort ComputeCrc16CcittFalse(ReadOnlyByteSpan data)
         {
             ushort crc = 0xFFFF;
             for (int i = 0; i < data.Length; i++)
@@ -108,7 +116,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes CRC-16/XMODEM (poly 0x1021, init 0x0000) over <paramref name="data"/>.</summary>
-        public static ushort ComputeCrc16Xmodem(ReadOnlySpan<byte> data)
+        public static ushort ComputeCrc16Xmodem(ReadOnlyByteSpan data)
         {
             ushort crc = 0x0000;
             for (int i = 0; i < data.Length; i++)
@@ -119,7 +127,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes CRC-16/KERMIT (poly 0x8408 reflected, init 0x0000) over <paramref name="data"/>.</summary>
-        public static ushort ComputeCrc16Kermit(ReadOnlySpan<byte> data)
+        public static ushort ComputeCrc16Kermit(ReadOnlyByteSpan data)
         {
             ushort crc = 0x0000;
             for (int i = 0; i < data.Length; i++)
@@ -130,7 +138,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes standard IEEE 802.3 CRC-32 over <paramref name="data"/>.</summary>
-        public static uint ComputeCrc32(ReadOnlySpan<byte> data)
+        public static uint ComputeCrc32(ReadOnlyByteSpan data)
         {
             uint crc = 0xFFFFFFFFu;
             for (int i = 0; i < data.Length; i++)
@@ -141,7 +149,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Computes the specified <paramref name="algorithm"/> as a zero-extended 32-bit unsigned integer.</summary>
-        public static uint ComputeUInt32(ChecksumAlgorithm algorithm, ReadOnlySpan<byte> data)
+        public static uint ComputeUInt32(ChecksumAlgorithm algorithm, ReadOnlyByteSpan data)
         {
             switch (algorithm)
             {
@@ -164,8 +172,8 @@ namespace SerialForge.Core.Checksums
         /// <summary>Computes and writes the checksum for <paramref name="data"/> into <paramref name="target"/>.</summary>
         public static void Write(
             ChecksumAlgorithm algorithm,
-            ReadOnlySpan<byte> data,
-            Span<byte> target,
+            ReadOnlyByteSpan data,
+            ByteSpan target,
             Endianness endianness = Endianness.Little)
         {
             int width = GetByteWidth(algorithm);
@@ -188,8 +196,8 @@ namespace SerialForge.Core.Checksums
         /// <summary>Verifies that <paramref name="actualTarget"/> matches the computed checksum of <paramref name="data"/>.</summary>
         public static bool Verify(
             ChecksumAlgorithm algorithm,
-            ReadOnlySpan<byte> data,
-            ReadOnlySpan<byte> actualTarget,
+            ReadOnlyByteSpan data,
+            ReadOnlyByteSpan actualTarget,
             Endianness endianness = Endianness.Little)
         {
             int width = GetByteWidth(algorithm);

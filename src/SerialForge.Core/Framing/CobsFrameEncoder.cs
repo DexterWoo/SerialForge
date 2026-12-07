@@ -31,17 +31,11 @@ namespace SerialForge.Core.Framing
         }
 
         /// <inheritdoc />
-        public int Encode(ReadOnlySpan<byte> payload, Span<byte> destination)
+        public int Encode(ReadOnlyByteSpan payload, ByteSpan destination)
         {
             int checksumWidth = ChecksumAlgorithms.GetByteWidth(_appendChecksum);
             if (destination.Length < payload.Length + checksumWidth + 2)
                 throw new ArgumentException("Destination buffer too small for COBS frame.", nameof(destination));
-
-            Span<byte> chkBytes = stackalloc byte[4];
-            if (checksumWidth > 0)
-            {
-                ChecksumAlgorithms.Write(_appendChecksum, payload, chkBytes.Slice(0, checksumWidth), _checksumEndianness);
-            }
 
             int codeIndex = 0;
             byte code = 1;
@@ -50,7 +44,16 @@ namespace SerialForge.Core.Framing
             EncodeSpan(payload, destination, ref codeIndex, ref code, ref writeIndex);
             if (checksumWidth > 0)
             {
-                EncodeSpan(chkBytes.Slice(0, checksumWidth), destination, ref codeIndex, ref code, ref writeIndex);
+                uint checksum = ChecksumAlgorithms.ComputeUInt32(_appendChecksum, payload);
+                for (int i = 0; i < checksumWidth; i++)
+                {
+                    EncodeByte(
+                        ChecksumAlgorithms.GetWireByte(checksum, checksumWidth, i, _checksumEndianness),
+                        destination,
+                        ref codeIndex,
+                        ref code,
+                        ref writeIndex);
+                }
             }
 
             destination[codeIndex] = (byte)(code ^ _delimiter);
@@ -61,39 +64,48 @@ namespace SerialForge.Core.Framing
         }
 
         private void EncodeSpan(
-            ReadOnlySpan<byte> input,
-            Span<byte> destination,
+            ReadOnlyByteSpan input,
+            ByteSpan destination,
             ref int codeIndex,
             ref byte code,
             ref int writeIndex)
         {
             for (int i = 0; i < input.Length; i++)
             {
-                byte b = input[i];
-                if (code == 0xFF)
-                {
-                    if (writeIndex >= destination.Length)
-                        throw new ArgumentException("Destination buffer too small for COBS frame.", nameof(destination));
-                    destination[codeIndex] = (byte)(code ^ _delimiter);
-                    codeIndex = writeIndex++;
-                    code = 1;
-                }
+                EncodeByte(input[i], destination, ref codeIndex, ref code, ref writeIndex);
+            }
+        }
 
-                if (b == 0)
-                {
-                    if (writeIndex >= destination.Length)
-                        throw new ArgumentException("Destination buffer too small for COBS frame.", nameof(destination));
-                    destination[codeIndex] = (byte)(code ^ _delimiter);
-                    codeIndex = writeIndex++;
-                    code = 1;
-                }
-                else
-                {
-                    if (writeIndex >= destination.Length)
-                        throw new ArgumentException("Destination buffer too small for COBS frame.", nameof(destination));
-                    destination[writeIndex++] = (byte)(b ^ _delimiter);
-                    code++;
-                }
+        private void EncodeByte(
+            byte b,
+            ByteSpan destination,
+            ref int codeIndex,
+            ref byte code,
+            ref int writeIndex)
+        {
+            if (code == 0xFF)
+            {
+                if (writeIndex >= destination.Length)
+                    throw new ArgumentException("Destination buffer too small for COBS frame.", nameof(destination));
+                destination[codeIndex] = (byte)(code ^ _delimiter);
+                codeIndex = writeIndex++;
+                code = 1;
+            }
+
+            if (b == 0)
+            {
+                if (writeIndex >= destination.Length)
+                    throw new ArgumentException("Destination buffer too small for COBS frame.", nameof(destination));
+                destination[codeIndex] = (byte)(code ^ _delimiter);
+                codeIndex = writeIndex++;
+                code = 1;
+            }
+            else
+            {
+                if (writeIndex >= destination.Length)
+                    throw new ArgumentException("Destination buffer too small for COBS frame.", nameof(destination));
+                destination[writeIndex++] = (byte)(b ^ _delimiter);
+                code++;
             }
         }
     }

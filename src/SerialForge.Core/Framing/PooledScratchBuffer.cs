@@ -1,5 +1,5 @@
 using System;
-using System.Buffers;
+using SerialForge.Core.Compat;
 
 namespace SerialForge.Core.Framing
 {
@@ -25,8 +25,8 @@ namespace SerialForge.Core.Framing
         public int MaxCapacity => _maxCapacity;
         public int RemainingCapacity => _maxCapacity - _length;
 
-        public Span<byte> AsSpan() => _buffer.AsSpan(0, _length);
-        public Span<byte> Slice(int start, int length) => _buffer.AsSpan(start, length);
+        public ByteSpan AsSpan() => _buffer.AsSpan(0, _length);
+        public ByteSpan Slice(int start, int length) => _buffer.AsSpan(start, length);
 
         public void Clear() => _length = 0;
 
@@ -38,7 +38,7 @@ namespace SerialForge.Core.Framing
             return true;
         }
 
-        public bool TryAppendRange(ReadOnlySpan<byte> data)
+        public bool TryAppendRange(ReadOnlyByteSpan data)
         {
             if (data.Length > _maxCapacity - _length) return false;
             if (data.IsEmpty) return true;
@@ -48,7 +48,7 @@ namespace SerialForge.Core.Framing
             return true;
         }
 
-        public void AppendUnchecked(ReadOnlySpan<byte> data)
+        public void AppendUnchecked(ReadOnlyByteSpan data)
         {
             if (data.IsEmpty) return;
             EnsureCapacity(_length + data.Length);
@@ -85,7 +85,7 @@ namespace SerialForge.Core.Framing
         public void Dispose()
         {
             byte[] buf = _buffer;
-            _buffer = Array.Empty<byte>();
+            _buffer = ArrayCompat.EmptyBytes;
             _length = 0;
             if (buf.Length > 0)
             {

@@ -12,7 +12,7 @@ namespace SerialForge.Core.Framing
         int SilenceTimeoutMs { get; }
 
         /// <summary>Feeds a chunk of wire bytes captured at <paramref name="nowMs"/> and emits any completed or anomalous frames.</summary>
-        void Feed(ReadOnlySpan<byte> chunk, long nowMs, FrameCallback onFrame);
+        void Feed(ReadOnlyByteSpan chunk, long nowMs, FrameCallback onFrame);
 
         /// <summary>Flushes a buffered frame if <see cref="SilenceTimeoutMs"/> has elapsed as of <paramref name="nowMs"/>.</summary>
         bool TryFlushTimeout(long nowMs, FrameCallback onFrame);

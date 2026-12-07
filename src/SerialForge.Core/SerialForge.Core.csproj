@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
+    <TargetFrameworks>net8.0;netstandard2.0;net462;net40</TargetFrameworks>
     <PackageId>SerialForge.Core</PackageId>
-    <Description>Zero-dependency framing state machines, Span binary readers/writers, CRC/checksums, and async session orchestration for serial and binary hardware protocols.</Description>
-    <PackageTags>serial;uart;rs232;rs485;hdlc;slip;cobs;framing;embedded;mcu;protocol;span</PackageTags>
+    <Description>Zero-dependency framing state machines, Span binary readers/writers, CRC/checksums, and session orchestration for serial and binary hardware protocols (.NET 8, .NET Standard 2.0, and .NET Framework 4.0).</Description>
+    <PackageTags>serial;uart;rs232;rs485;hdlc;slip;cobs;framing;embedded;mcu;protocol;span;net40</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
@@ -14,8 +14,28 @@
     </AssemblyAttribute>
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0' or '$(TargetFramework)' == 'net462'">
     <PackageReference Include="System.Memory" Version="4.5.5" />
     <PackageReference Include="System.Threading.Tasks.Extensions" Version="4.5.4" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net462'">
+    <PackageReference Include="System.ValueTuple" Version="4.5.0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net40'">
+    <Compile Remove="Compat\Net40\**\*.cs" />
+    <Compile Remove="Net40\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net40'">
+    <Compile Remove="Compat\GlobalUsings.Modern.cs" />
+    <Compile Remove="Session\BoundedFrameQueue.cs" />
+    <Compile Remove="Session\MigrationHints.Modern.cs" />
+    <Compile Remove="Session\PolledTransaction.cs" />
+    <Compile Remove="Session\ProtocolSession.cs" />
+    <Compile Remove="Transport\IByteTransport.cs" />
+    <Compile Remove="Transport\LoopbackTransport.cs" />
+    <Compile Remove="Transport\StreamByteTransport.cs" />
   </ItemGroup>
 </Project>

@@ -9,7 +9,7 @@ namespace SerialForge.Core.Framing
         int GetMaxEncodedLength(int payloadLength);
 
         /// <summary>Encodes <paramref name="payload"/> into <paramref name="destination"/> and returns the wire byte count written.</summary>
-        int Encode(ReadOnlySpan<byte> payload, Span<byte> destination);
+        int Encode(ReadOnlyByteSpan payload, ByteSpan destination);
     }
 
     /// <summary>Identity encoder that copies payloads directly to the wire without wrapping or escaping.</summary>
@@ -22,7 +22,7 @@ namespace SerialForge.Core.Framing
         public int GetMaxEncodedLength(int payloadLength) => payloadLength;
 
         /// <inheritdoc />
-        public int Encode(ReadOnlySpan<byte> payload, Span<byte> destination)
+        public int Encode(ReadOnlyByteSpan payload, ByteSpan destination)
         {
             if (destination.Length < payload.Length)
                 throw new ArgumentException($"Destination ({destination.Length}B) smaller than payload ({payload.Length}B).", nameof(destination));

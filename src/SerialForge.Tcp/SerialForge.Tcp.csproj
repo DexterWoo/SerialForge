@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
+    <TargetFrameworks>net8.0;netstandard2.0;net462;net40</TargetFrameworks>
     <PackageId>SerialForge.Tcp</PackageId>
-    <Description>Zero-dependency TCP client stream transport for SerialForge (RS232/RS485-to-Ethernet serial servers and device gateways).</Description>
-    <PackageTags>serial;tcp;gateway;rs485;ethernet;transport;serialforge</PackageTags>
+    <Description>Zero-dependency TCP client stream transport for SerialForge (RS232/RS485-to-Ethernet serial servers and device gateways; .NET 8, .NET Standard 2.0, and .NET Framework 4.0).</Description>
+    <PackageTags>serial;tcp;gateway;rs485;ethernet;transport;serialforge;net40</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
@@ -13,5 +13,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SerialForge.Core\SerialForge.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net40'">
+    <Compile Remove="Net40\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net40'">
+    <Compile Remove="TcpByteTransport.cs" />
   </ItemGroup>
 </Project>

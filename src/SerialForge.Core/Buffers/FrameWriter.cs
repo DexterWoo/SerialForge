@@ -1,21 +1,24 @@
 using System;
-using System.Buffers;
 using System.Text;
 using SerialForge.Core.Checksums;
 
 namespace SerialForge.Core.Buffers
 {
     /// <summary>
-    /// Stack-only sequential writer over a TX frame or payload <see cref="Span{T}"/>.
+    /// Sequential writer over a TX frame or payload byte span.
     /// </summary>
+#if NET40
+    public struct FrameWriter
+#else
     public ref struct FrameWriter
+#endif
     {
-        private readonly Span<byte> _span;
+        private readonly ByteSpan _span;
         private readonly Endianness _endianness;
         private int _pos;
 
         /// <summary>Initializes a sequential writer over <paramref name="destination"/> with default byte order <paramref name="endianness"/>.</summary>
-        public FrameWriter(Span<byte> destination, Endianness endianness = Endianness.Little)
+        public FrameWriter(ByteSpan destination, Endianness endianness = Endianness.Little)
         {
             _span = destination;
             _endianness = endianness;
@@ -35,10 +38,10 @@ namespace SerialForge.Core.Buffers
         public Endianness Endianness => _endianness;
 
         /// <summary>Gets the underlying full destination span.</summary>
-        public Span<byte> Span => _span;
+        public ByteSpan Span => _span;
 
         /// <summary>Gets the slice written so far from offset 0 to <see cref="Position"/>.</summary>
-        public Span<byte> WrittenSpan => _span.Slice(0, _pos);
+        public ByteSpan WrittenSpan => _span.Slice(0, _pos);
 
         /// <summary>Moves <see cref="Position"/> to <paramref name="offset"/>.</summary>
         public void Seek(int offset)
@@ -76,7 +79,7 @@ namespace SerialForge.Core.Buffers
         public void WriteSByte(sbyte value) => WriteByte(unchecked((byte)value));
 
         /// <summary>Copies <paramref name="source"/> into the destination span and advances <see cref="Position"/>.</summary>
-        public void WriteBytes(ReadOnlySpan<byte> source)
+        public void WriteBytes(ReadOnlyByteSpan source)
         {
             source.CopyTo(_span.Slice(_pos, source.Length));
             _pos += source.Length;

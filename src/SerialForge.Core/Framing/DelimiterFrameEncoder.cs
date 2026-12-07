@@ -1,6 +1,7 @@
 using System;
 using SerialForge.Core.Buffers;
 using SerialForge.Core.Checksums;
+using SerialForge.Core.Compat;
 
 namespace SerialForge.Core.Framing
 {
@@ -23,7 +24,7 @@ namespace SerialForge.Core.Framing
                 throw new ArgumentException("EndDelimiter must contain at least 1 byte.", nameof(endDelimiter));
             _startDelimiter = startDelimiter != null && startDelimiter.Length > 0
                 ? (byte[])startDelimiter.Clone()
-                : Array.Empty<byte>();
+                : ArrayCompat.EmptyBytes;
             _endDelimiter = (byte[])endDelimiter.Clone();
             _appendChecksum = appendChecksum;
             _checksumEndianness = checksumEndianness;
@@ -34,7 +35,7 @@ namespace SerialForge.Core.Framing
             _startDelimiter.Length + payloadLength + ChecksumAlgorithms.GetByteWidth(_appendChecksum) + _endDelimiter.Length;
 
         /// <inheritdoc />
-        public int Encode(ReadOnlySpan<byte> payload, Span<byte> destination)
+        public int Encode(ReadOnlyByteSpan payload, ByteSpan destination)
         {
             int total = GetMaxEncodedLength(payload.Length);
             if (destination.Length < total)
@@ -43,7 +44,7 @@ namespace SerialForge.Core.Framing
             int pos = 0;
             if (_startDelimiter.Length > 0)
             {
-                _startDelimiter.CopyTo(destination.Slice(pos));
+                _startDelimiter.AsSpan().CopyTo(destination.Slice(pos));
                 pos += _startDelimiter.Length;
             }
 
@@ -60,7 +61,7 @@ namespace SerialForge.Core.Framing
                 pos += width;
             }
 
-            _endDelimiter.CopyTo(destination.Slice(pos));
+            _endDelimiter.AsSpan().CopyTo(destination.Slice(pos));
             pos += _endDelimiter.Length;
             return pos;
         }

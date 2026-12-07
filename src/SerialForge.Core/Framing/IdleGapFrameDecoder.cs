@@ -81,7 +81,7 @@ namespace SerialForge.Core.Framing
         }
 
         /// <inheritdoc />
-        public void Feed(ReadOnlySpan<byte> chunk, long nowMs, FrameCallback onFrame)
+        public void Feed(ReadOnlyByteSpan chunk, long nowMs, FrameCallback onFrame)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(IdleGapFrameDecoder));
             if (onFrame == null) throw new ArgumentNullException(nameof(onFrame));

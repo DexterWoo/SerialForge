@@ -22,6 +22,9 @@ jobs:
       - run: dotnet restore SerialForge.sln
       - run: dotnet build SerialForge.sln -c Release --no-restore
       - run: dotnet test SerialForge.sln -c Release --no-build --verbosity normal
+      - name: Run .NET Framework 4.0 (Windows XP) runtime verification harness
+        if: runner.os == 'Windows'
+        run: ./tests/SerialForge.Net40.Tests/bin/Release/net40/SerialForge.Net40.Tests.exe
       - run: dotnet run --project examples/SerialForge.Examples -c Release --no-build
       - run: dotnet pack SerialForge.sln -c Release --no-build -o artifacts/nupkg
 

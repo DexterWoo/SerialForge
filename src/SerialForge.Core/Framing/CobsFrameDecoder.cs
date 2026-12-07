@@ -76,7 +76,7 @@ namespace SerialForge.Core.Framing
 
             if (_raw.Length > 0 && _interByteTimeoutMs > 0 && nowMs - _lastByteTimestampMs >= _interByteTimeoutMs)
             {
-                var view = new FrameView(_raw.AsSpan(), ReadOnlySpan<byte>.Empty, FrameAnomaly.PartialFrameTimeout);
+                var view = new FrameView(_raw.AsSpan(), ReadOnlyByteSpan.Empty, FrameAnomaly.PartialFrameTimeout);
                 onFrame(in view);
                 _raw.Clear();
                 return true;
@@ -85,7 +85,7 @@ namespace SerialForge.Core.Framing
         }
 
         /// <inheritdoc />
-        public void Feed(ReadOnlySpan<byte> chunk, long nowMs, FrameCallback onFrame)
+        public void Feed(ReadOnlyByteSpan chunk, long nowMs, FrameCallback onFrame)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(CobsFrameDecoder));
             if (onFrame == null) throw new ArgumentNullException(nameof(onFrame));
@@ -108,7 +108,7 @@ namespace SerialForge.Core.Framing
                     bool decodedOk = TryDecodeCobs(_raw.AsSpan());
                     if (!_raw.TryAppend(b))
                     {
-                        var overflow = new FrameView(_raw.AsSpan(), ReadOnlySpan<byte>.Empty, FrameAnomaly.FrameOverflow);
+                        var overflow = new FrameView(_raw.AsSpan(), ReadOnlyByteSpan.Empty, FrameAnomaly.FrameOverflow);
                         onFrame(in overflow);
                         _raw.Clear();
                         _decoded.Clear();
@@ -118,7 +118,7 @@ namespace SerialForge.Core.Framing
                     var rawWire = _raw.AsSpan();
                     if (!decodedOk)
                     {
-                        var bad = new FrameView(rawWire, ReadOnlySpan<byte>.Empty, FrameAnomaly.InvalidCobsEncoding);
+                        var bad = new FrameView(rawWire, ReadOnlyByteSpan.Empty, FrameAnomaly.InvalidCobsEncoding);
                         onFrame(in bad);
                     }
                     else
@@ -149,7 +149,7 @@ namespace SerialForge.Core.Framing
 
                 if (!_raw.TryAppend(b))
                 {
-                    var overflow = new FrameView(_raw.AsSpan(), ReadOnlySpan<byte>.Empty, FrameAnomaly.FrameOverflow);
+                    var overflow = new FrameView(_raw.AsSpan(), ReadOnlyByteSpan.Empty, FrameAnomaly.FrameOverflow);
                     onFrame(in overflow);
                     _raw.Clear();
                     _decoded.Clear();
@@ -164,7 +164,7 @@ namespace SerialForge.Core.Framing
             _decoded.Clear();
         }
 
-        private bool TryDecodeCobs(ReadOnlySpan<byte> encoded)
+        private bool TryDecodeCobs(ReadOnlyByteSpan encoded)
         {
             _decoded.Clear();
             int pos = 0;

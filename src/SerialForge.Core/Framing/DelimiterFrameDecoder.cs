@@ -1,5 +1,6 @@
 using System;
 using SerialForge.Core.Checksums;
+using SerialForge.Core.Compat;
 
 namespace SerialForge.Core.Framing
 {
@@ -7,7 +8,7 @@ namespace SerialForge.Core.Framing
     public sealed class DelimiterFrameOptions
     {
         /// <summary>Optional multi-byte start delimiter (empty matches immediately until <see cref="EndDelimiter"/>).</summary>
-        public byte[] StartDelimiter { get; set; } = Array.Empty<byte>();
+        public byte[] StartDelimiter { get; set; } = ArrayCompat.EmptyBytes;
 
         /// <summary>Required multi-byte end delimiter terminating each frame (defaults to <c>\n</c>).</summary>
         public byte[] EndDelimiter { get; set; } = new byte[] { (byte)'\n' };
@@ -69,7 +70,7 @@ namespace SerialForge.Core.Framing
 
             _startDelimiter = options.StartDelimiter != null && options.StartDelimiter.Length > 0
                 ? (byte[])options.StartDelimiter.Clone()
-                : Array.Empty<byte>();
+                : ArrayCompat.EmptyBytes;
             _endDelimiter = (byte[])options.EndDelimiter.Clone();
             _hasStartDelimiter = _startDelimiter.Length > 0;
             _distinctStartAndEnd = _hasStartDelimiter && !_startDelimiter.AsSpan().SequenceEqual(_endDelimiter);
@@ -109,7 +110,7 @@ namespace SerialForge.Core.Framing
         }
 
         /// <inheritdoc />
-        public void Feed(ReadOnlySpan<byte> chunk, long nowMs, FrameCallback onFrame)
+        public void Feed(ReadOnlyByteSpan chunk, long nowMs, FrameCallback onFrame)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(DelimiterFrameDecoder));
             if (onFrame == null) throw new ArgumentNullException(nameof(onFrame));
@@ -159,7 +160,7 @@ namespace SerialForge.Core.Framing
                         ? brokenRaw
                         : (brokenRaw.Length >= _startDelimiter.Length
                             ? brokenRaw.Slice(_startDelimiter.Length)
-                            : ReadOnlySpan<byte>.Empty);
+                            : ReadOnlyByteSpan.Empty);
                     var view = _includeDelimiters
                         ? new FrameView(brokenFrame, FrameAnomaly.TruncatedBeforeNewStart)
                         : new FrameView(brokenRaw, brokenFrame, FrameAnomaly.TruncatedBeforeNewStart);
@@ -203,14 +204,14 @@ namespace SerialForge.Core.Framing
                 return;
             }
 
-            ReadOnlySpan<byte> frame;
+            ReadOnlyByteSpan frame;
             if (_includeDelimiters)
             {
                 frame = raw;
             }
             else
             {
-                frame = bodyLen > 0 ? raw.Slice(startLen, bodyLen) : ReadOnlySpan<byte>.Empty;
+                frame = bodyLen > 0 ? raw.Slice(startLen, bodyLen) : ReadOnlyByteSpan.Empty;
             }
 
             if (validate && anomaly == FrameAnomaly.None)

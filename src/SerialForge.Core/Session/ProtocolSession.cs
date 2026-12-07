@@ -27,6 +27,54 @@ namespace SerialForge.Core.Session
                 new TaskCompletionSource<FrameLease>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
+        private sealed class PredicateWaiter
+        {
+            public FramePredicate Match { get; }
+            public FramePredicate? IsTerminal { get; }
+            public int MaxFrames { get; }
+            public PendingWaiter? SingleWaiter { get; }
+            public TaskCompletionSource<FrameBatch>? BatchTcs { get; }
+            private List<FrameLease>? _collected;
+
+            public PredicateWaiter(FramePredicate match)
+            {
+                Match = match;
+                SingleWaiter = new PendingWaiter();
+            }
+
+            public PredicateWaiter(FramePredicate match, FramePredicate isTerminal, int maxFrames)
+            {
+                Match = match;
+                IsTerminal = isTerminal;
+                MaxFrames = maxFrames;
+                BatchTcs = new TaskCompletionSource<FrameBatch>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _collected = new List<FrameLease>(Math.Min(maxFrames, 8));
+            }
+
+            public int AddCollectedLocked(FrameLease lease)
+            {
+                _collected!.Add(lease);
+                return _collected.Count;
+            }
+
+            public FrameBatch CompleteBatchLocked()
+            {
+                FrameLease[] items = _collected != null && _collected.Count > 0
+                    ? _collected.ToArray()
+                    : Array.Empty<FrameLease>();
+                _collected?.Clear();
+                return new FrameBatch(items);
+            }
+
+            public FrameLease[]? DrainCollectedLocked()
+            {
+                if (_collected == null || _collected.Count == 0) return null;
+                FrameLease[] items = _collected.ToArray();
+                _collected.Clear();
+                return items;
+            }
+        }
+
         private readonly IByteTransport _transport;
         private readonly IFrameDecoder _decoder;
         private readonly IFrameEncoder _encoder;
@@ -43,8 +91,11 @@ namespace SerialForge.Core.Session
         private readonly object _rxGate = new object();
         private readonly object _dispatchGate = new object();
         private readonly Dictionary<FrameMatchKey, Queue<PendingWaiter>> _waiters = new Dictionary<FrameMatchKey, Queue<PendingWaiter>>();
+        private readonly List<PredicateWaiter> _predicateWaiters = new List<PredicateWaiter>();
 
         private List<(PendingWaiter Waiter, FrameLease Lease)> _pendingMatched = new List<(PendingWaiter, FrameLease)>(4);
+        private List<(TaskCompletionSource<FrameBatch> Tcs, FrameBatch? Batch, Exception? Error)>? _pendingBatches;
+        private List<FrameLease>? _pendingObservedOnly;
         private List<FrameLease> _pendingAnomalies = new List<FrameLease>(4);
         private List<FrameLease> _pendingUnsolicited = new List<FrameLease>(4);
         private List<Exception>? _pendingCallbackErrors;
@@ -121,6 +172,9 @@ namespace SerialForge.Core.Session
 
         /// <summary>Gets thread-safe runtime traffic and error counters.</summary>
         public SessionMetrics Metrics => _metrics;
+
+        /// <summary>Raised synchronously for every valid decoded frame (both matched replies and unsolicited pushes).</summary>
+        public event FrameCallback? FrameReceived;
 
         /// <summary>Raised synchronously when the decoder emits a malformed, timed-out, or checksum-mismatched frame.</summary>
         public event FrameCallback? AnomalyDetected;
@@ -285,6 +339,93 @@ namespace SerialForge.Core.Session
             return DecodeWithReader(lease, endianness, decodeReader);
         }
 
+        /// <summary>
+        /// Encodes and sends <paramref name="payload"/> and awaits the first valid frame matching <paramref name="match"/>.
+        /// Ideal for mixed, text, or asymmetric protocols where a single global <see cref="FrameKeyExtractor"/> does not apply.
+        /// </summary>
+        public Task<FrameLease> RequestLeaseAsync(
+            ReadOnlyMemory<byte> payload,
+            FramePredicate match,
+            int? timeoutMs = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (match == null) throw new ArgumentNullException(nameof(match));
+            return RequestEncodedPredicateLeaseCoreAsync(payload, match, timeoutMs, cancellationToken);
+        }
+
+        /// <summary>
+        /// Encodes and sends <paramref name="payload"/> and decodes the first valid frame matching <paramref name="match"/>.
+        /// </summary>
+        public async Task<TResponse> RequestAsync<TResponse>(
+            ReadOnlyMemory<byte> payload,
+            FramePredicate match,
+            FrameViewDecoder<TResponse> decodeResponse,
+            int? timeoutMs = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (decodeResponse == null) throw new ArgumentNullException(nameof(decodeResponse));
+            using FrameLease lease = await RequestLeaseAsync(payload, match, timeoutMs, cancellationToken).ConfigureAwait(false);
+            return DecodeWithView(lease, decodeResponse);
+        }
+
+        /// <summary>
+        /// Encodes and sends <paramref name="payload"/> and decodes the first valid frame matching <paramref name="match"/> via <see cref="FrameReader"/>.
+        /// </summary>
+        public async Task<TResponse> RequestAsync<TResponse>(
+            ReadOnlyMemory<byte> payload,
+            FramePredicate match,
+            FrameReaderDecoder<TResponse> decodeReader,
+            Endianness endianness = Endianness.Little,
+            int? timeoutMs = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (decodeReader == null) throw new ArgumentNullException(nameof(decodeReader));
+            using FrameLease lease = await RequestLeaseAsync(payload, match, timeoutMs, cancellationToken).ConfigureAwait(false);
+            return DecodeWithReader(lease, endianness, decodeReader);
+        }
+
+        /// <summary>
+        /// Encodes and sends <paramref name="payload"/> and collects all valid frames matching <paramref name="match"/>
+        /// until <paramref name="isTerminal"/> returns <c>true</c> (1-to-N exchanges such as AT multi-line replies,
+        /// ACK+Result flows, or paginated dumps).
+        /// </summary>
+        public Task<FrameBatch> RequestUntilAsync(
+            ReadOnlyMemory<byte> payload,
+            FramePredicate match,
+            FramePredicate isTerminal,
+            int maxFrames = 64,
+            int? timeoutMs = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (match == null) throw new ArgumentNullException(nameof(match));
+            if (isTerminal == null) throw new ArgumentNullException(nameof(isTerminal));
+            if (maxFrames <= 0) throw new ArgumentOutOfRangeException(nameof(maxFrames), "maxFrames must be positive.");
+            return RequestEncodedUntilCoreAsync(payload, match, isTerminal, maxFrames, timeoutMs, cancellationToken);
+        }
+
+        /// <summary>
+        /// Encodes and sends <paramref name="payload"/>, collects matching frames until <paramref name="isTerminal"/> returns <c>true</c>,
+        /// projects each frame with <paramref name="decodeItem"/>, and disposes all leased buffers automatically.
+        /// </summary>
+        public async Task<List<TItem>> RequestUntilAsync<TItem>(
+            ReadOnlyMemory<byte> payload,
+            FramePredicate match,
+            FramePredicate isTerminal,
+            FrameViewDecoder<TItem> decodeItem,
+            int maxFrames = 64,
+            int? timeoutMs = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (decodeItem == null) throw new ArgumentNullException(nameof(decodeItem));
+            using FrameBatch batch = await RequestUntilAsync(payload, match, isTerminal, maxFrames, timeoutMs, cancellationToken).ConfigureAwait(false);
+            var list = new List<TItem>(batch.Count);
+            for (int i = 0; i < batch.Count; i++)
+            {
+                list.Add(DecodeWithView(batch[i], decodeItem));
+            }
+            return list;
+        }
+
         /// <summary>Encodes a custom wire frame and returns the matched response <see cref="FrameLease"/>.</summary>
         public Task<FrameLease> RequestRawLeaseAsync<TState>(
             int frameLength,
@@ -418,6 +559,190 @@ namespace SerialForge.Core.Session
             finally
             {
                 ArrayPool<byte>.Shared.Return(txBuf);
+            }
+        }
+
+        private async Task<FrameLease> RequestEncodedPredicateLeaseCoreAsync(
+            ReadOnlyMemory<byte> payload,
+            FramePredicate match,
+            int? timeoutMs,
+            CancellationToken cancellationToken)
+        {
+            ThrowIfDisposed();
+            await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
+
+            int maxLen = _encoder.GetMaxEncodedLength(payload.Length);
+            byte[] txBuf = ArrayPool<byte>.Shared.Rent(maxLen);
+            try
+            {
+                int wireLen = _encoder.Encode(payload.Span, txBuf.AsSpan(0, maxLen));
+                return await TransmitPredicateSingleAndAwaitAsync(txBuf.AsMemory(0, wireLen), match, timeoutMs, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(txBuf);
+            }
+        }
+
+        private async Task<FrameBatch> RequestEncodedUntilCoreAsync(
+            ReadOnlyMemory<byte> payload,
+            FramePredicate match,
+            FramePredicate isTerminal,
+            int maxFrames,
+            int? timeoutMs,
+            CancellationToken cancellationToken)
+        {
+            ThrowIfDisposed();
+            await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
+
+            int maxLen = _encoder.GetMaxEncodedLength(payload.Length);
+            byte[] txBuf = ArrayPool<byte>.Shared.Rent(maxLen);
+            try
+            {
+                int wireLen = _encoder.Encode(payload.Span, txBuf.AsSpan(0, maxLen));
+                return await TransmitPredicateBatchAndAwaitAsync(txBuf.AsMemory(0, wireLen), match, isTerminal, maxFrames, timeoutMs, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(txBuf);
+            }
+        }
+
+        private async Task<FrameLease> TransmitPredicateSingleAndAwaitAsync(
+            ReadOnlyMemory<byte> wireData,
+            FramePredicate match,
+            int? timeoutMs,
+            CancellationToken cancellationToken)
+        {
+            int effectiveTimeout = timeoutMs ?? _options.DefaultTimeoutMs;
+            var waiter = new PredicateWaiter(match);
+            bool holdsTxGate = false;
+
+            using var totalCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+            totalCts.CancelAfter(effectiveTimeout);
+
+            try
+            {
+                await _txGate.WaitAsync(totalCts.Token).ConfigureAwait(false);
+                holdsTxGate = true;
+
+                await EnforceSpacingAsync(totalCts.Token).ConfigureAwait(false);
+
+                EnqueuePredicateWaiter(waiter);
+                try
+                {
+                    await WriteWireAsync(wireData, totalCts.Token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    RemovePredicateWaiterAndDisposePartial(waiter);
+                    throw;
+                }
+
+                if (!_options.HalfDuplex)
+                {
+                    _txGate.Release();
+                    holdsTxGate = false;
+                }
+
+                using (totalCts.Token.Register(
+                    static state => ((PendingWaiter)state!).Tcs.TrySetCanceled(),
+                    waiter.SingleWaiter!))
+                {
+                    return await waiter.SingleWaiter!.Tcs.Task.ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && !_disposeCts.IsCancellationRequested)
+            {
+                RemovePredicateWaiterAndDisposePartial(waiter);
+                _metrics.IncrementTimeouts();
+                if (Volatile.Read(ref _disposed) == 0)
+                {
+                    FlushStaleRx();
+                }
+                throw new TimeoutException($"Predicate request timed out after {effectiveTimeout} ms.");
+            }
+            catch
+            {
+                RemovePredicateWaiterAndDisposePartial(waiter);
+                throw;
+            }
+            finally
+            {
+                if (holdsTxGate)
+                {
+                    _txGate.Release();
+                }
+            }
+        }
+
+        private async Task<FrameBatch> TransmitPredicateBatchAndAwaitAsync(
+            ReadOnlyMemory<byte> wireData,
+            FramePredicate match,
+            FramePredicate isTerminal,
+            int maxFrames,
+            int? timeoutMs,
+            CancellationToken cancellationToken)
+        {
+            int effectiveTimeout = timeoutMs ?? _options.DefaultTimeoutMs;
+            var waiter = new PredicateWaiter(match, isTerminal, maxFrames);
+            bool holdsTxGate = false;
+
+            using var totalCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+            totalCts.CancelAfter(effectiveTimeout);
+
+            try
+            {
+                await _txGate.WaitAsync(totalCts.Token).ConfigureAwait(false);
+                holdsTxGate = true;
+
+                await EnforceSpacingAsync(totalCts.Token).ConfigureAwait(false);
+
+                EnqueuePredicateWaiter(waiter);
+                try
+                {
+                    await WriteWireAsync(wireData, totalCts.Token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    RemovePredicateWaiterAndDisposePartial(waiter);
+                    throw;
+                }
+
+                if (!_options.HalfDuplex)
+                {
+                    _txGate.Release();
+                    holdsTxGate = false;
+                }
+
+                using (totalCts.Token.Register(
+                    static state => ((TaskCompletionSource<FrameBatch>)state!).TrySetCanceled(),
+                    waiter.BatchTcs!))
+                {
+                    return await waiter.BatchTcs!.Task.ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && !_disposeCts.IsCancellationRequested)
+            {
+                RemovePredicateWaiterAndDisposePartial(waiter);
+                _metrics.IncrementTimeouts();
+                if (Volatile.Read(ref _disposed) == 0)
+                {
+                    FlushStaleRx();
+                }
+                throw new TimeoutException($"Multi-frame request timed out after {effectiveTimeout} ms before terminal frame.");
+            }
+            catch
+            {
+                RemovePredicateWaiterAndDisposePartial(waiter);
+                throw;
+            }
+            finally
+            {
+                if (holdsTxGate)
+                {
+                    _txGate.Release();
+                }
             }
         }
 
@@ -690,6 +1015,78 @@ namespace SerialForge.Core.Session
                 return;
             }
 
+            if (_predicateWaiters.Count > 0)
+            {
+                for (int i = 0; i < _predicateWaiters.Count; i++)
+                {
+                    PredicateWaiter pw = _predicateWaiters[i];
+                    bool hit = false;
+                    try
+                    {
+                        hit = pw.Match(in frame);
+                    }
+                    catch (Exception ex)
+                    {
+                        _pendingCallbackErrors ??= new List<Exception>(2);
+                        _pendingCallbackErrors.Add(ex);
+                    }
+
+                    if (!hit) continue;
+
+                    if (pw.IsTerminal == null)
+                    {
+                        _predicateWaiters.RemoveAt(i);
+                        _pendingMatched.Add((pw.SingleWaiter!, frame.ToLease()));
+                        return;
+                    }
+
+                    bool terminal = false;
+                    try
+                    {
+                        terminal = pw.IsTerminal(in frame);
+                    }
+                    catch (Exception ex)
+                    {
+                        _pendingCallbackErrors ??= new List<Exception>(2);
+                        _pendingCallbackErrors.Add(ex);
+                    }
+
+                    if (FrameReceived != null)
+                    {
+                        _pendingObservedOnly ??= new List<FrameLease>(4);
+                        _pendingObservedOnly.Add(frame.ToLease());
+                    }
+
+                    int count = pw.AddCollectedLocked(frame.ToLease());
+                    if (terminal)
+                    {
+                        _predicateWaiters.RemoveAt(i);
+                        FrameBatch batch = pw.CompleteBatchLocked();
+                        _pendingBatches ??= new List<(TaskCompletionSource<FrameBatch>, FrameBatch?, Exception?)>(2);
+                        _pendingBatches.Add((pw.BatchTcs!, batch, null));
+                        return;
+                    }
+
+                    if (count >= pw.MaxFrames)
+                    {
+                        _predicateWaiters.RemoveAt(i);
+                        FrameLease[]? overflow = pw.DrainCollectedLocked();
+                        if (overflow != null)
+                        {
+                            for (int k = 0; k < overflow.Length; k++) overflow[k].Dispose();
+                        }
+                        _pendingBatches ??= new List<(TaskCompletionSource<FrameBatch>, FrameBatch?, Exception?)>(2);
+                        _pendingBatches.Add((
+                            pw.BatchTcs!,
+                            null,
+                            new InvalidOperationException($"Multi-frame request exceeded maxFrames ({pw.MaxFrames}) before receiving a terminal frame.")));
+                        return;
+                    }
+
+                    return;
+                }
+            }
+
             bool matched = false;
             FrameMatchKey key = default;
             try
@@ -716,7 +1113,7 @@ namespace SerialForge.Core.Session
             }
 
             _metrics.IncrementUnsolicited();
-            if (UnsolicitedFrameReceived != null || _unsolicitedQueue != null)
+            if (FrameReceived != null || UnsolicitedFrameReceived != null || _unsolicitedQueue != null)
             {
                 _pendingUnsolicited.Add(frame.ToLease());
             }
@@ -733,6 +1130,8 @@ namespace SerialForge.Core.Session
         private void DispatchPendingReadyFramesCore()
         {
             List<(PendingWaiter Waiter, FrameLease Lease)>? matched = null;
+            List<(TaskCompletionSource<FrameBatch> Tcs, FrameBatch? Batch, Exception? Error)>? batches = null;
+            List<FrameLease>? observedOnly = null;
             List<FrameLease>? anomalies = null;
             List<FrameLease>? unsolicited = null;
             List<Exception>? errors = null;
@@ -743,6 +1142,18 @@ namespace SerialForge.Core.Session
                 {
                     matched = _pendingMatched;
                     _pendingMatched = Interlocked.Exchange(ref _spareMatched, null) ?? new List<(PendingWaiter, FrameLease)>(4);
+                }
+
+                if (_pendingBatches != null && _pendingBatches.Count > 0)
+                {
+                    batches = _pendingBatches;
+                    _pendingBatches = null;
+                }
+
+                if (_pendingObservedOnly != null && _pendingObservedOnly.Count > 0)
+                {
+                    observedOnly = _pendingObservedOnly;
+                    _pendingObservedOnly = null;
                 }
 
                 if (_pendingAnomalies.Count > 0)
@@ -772,6 +1183,20 @@ namespace SerialForge.Core.Session
                 }
             }
 
+            var frameReceivedHandler = FrameReceived;
+
+            if (observedOnly != null)
+            {
+                for (int i = 0; i < observedOnly.Count; i++)
+                {
+                    using FrameLease lease = observedOnly[i];
+                    if (frameReceivedHandler != null)
+                    {
+                        InvokeFrameCallbackSafely(frameReceivedHandler, lease);
+                    }
+                }
+            }
+
             if (matched != null)
             {
                 try
@@ -779,6 +1204,10 @@ namespace SerialForge.Core.Session
                     for (int i = 0; i < matched.Count; i++)
                     {
                         var item = matched[i];
+                        if (frameReceivedHandler != null)
+                        {
+                            InvokeFrameCallbackSafely(frameReceivedHandler, item.Lease);
+                        }
                         if (!item.Waiter.Tcs.TrySetResult(item.Lease))
                         {
                             item.Lease.Dispose();
@@ -789,6 +1218,22 @@ namespace SerialForge.Core.Session
                 {
                     matched.Clear();
                     Interlocked.CompareExchange(ref _spareMatched, matched, null);
+                }
+            }
+
+            if (batches != null)
+            {
+                for (int i = 0; i < batches.Count; i++)
+                {
+                    var b = batches[i];
+                    if (b.Error != null)
+                    {
+                        b.Tcs.TrySetException(b.Error);
+                    }
+                    else if (b.Batch != null && !b.Tcs.TrySetResult(b.Batch))
+                    {
+                        b.Batch.Dispose();
+                    }
                 }
             }
 
@@ -821,6 +1266,10 @@ namespace SerialForge.Core.Session
                     for (int i = 0; i < unsolicited.Count; i++)
                     {
                         FrameLease lease = unsolicited[i];
+                        if (frameReceivedHandler != null)
+                        {
+                            InvokeFrameCallbackSafely(frameReceivedHandler, lease);
+                        }
                         if (unsolicitedHandler != null)
                         {
                             InvokeFrameCallbackSafely(unsolicitedHandler, lease);
@@ -938,6 +1387,36 @@ namespace SerialForge.Core.Session
             }
         }
 
+        private void EnqueuePredicateWaiter(PredicateWaiter waiter)
+        {
+            lock (_rxGate)
+            {
+                if (_terminated)
+                {
+                    throw _terminalException ?? new TransportDisconnectedException("Transport connection closed.");
+                }
+                _predicateWaiters.Add(waiter);
+            }
+        }
+
+        private void RemovePredicateWaiterAndDisposePartial(PredicateWaiter target)
+        {
+            FrameLease[]? partial;
+            lock (_rxGate)
+            {
+                _predicateWaiters.Remove(target);
+                partial = target.DrainCollectedLocked();
+            }
+
+            if (partial != null)
+            {
+                for (int i = 0; i < partial.Length; i++)
+                {
+                    partial[i].Dispose();
+                }
+            }
+        }
+
         private void OnTransportTerminated(Exception? cause)
         {
             var err = cause as TransportDisconnectedException
@@ -946,6 +1425,8 @@ namespace SerialForge.Core.Session
                     : new TransportDisconnectedException("Underlying byte transport closed."));
 
             List<PendingWaiter> allWaiters;
+            List<PredicateWaiter>? allPredicateWaiters = null;
+            List<FrameLease>? partialLeases = null;
             bool fireEvent = false;
             lock (_rxGate)
             {
@@ -960,11 +1441,44 @@ namespace SerialForge.Core.Session
                     while (q.Count > 0) allWaiters.Add(q.Dequeue());
                 }
                 _waiters.Clear();
+
+                if (_predicateWaiters.Count > 0)
+                {
+                    allPredicateWaiters = new List<PredicateWaiter>(_predicateWaiters);
+                    _predicateWaiters.Clear();
+                    for (int i = 0; i < allPredicateWaiters.Count; i++)
+                    {
+                        FrameLease[]? drained = allPredicateWaiters[i].DrainCollectedLocked();
+                        if (drained != null)
+                        {
+                            partialLeases ??= new List<FrameLease>(drained.Length);
+                            partialLeases.AddRange(drained);
+                        }
+                    }
+                }
+            }
+
+            if (partialLeases != null)
+            {
+                for (int i = 0; i < partialLeases.Count; i++)
+                {
+                    partialLeases[i].Dispose();
+                }
             }
 
             for (int i = 0; i < allWaiters.Count; i++)
             {
                 allWaiters[i].Tcs.TrySetException(err);
+            }
+
+            if (allPredicateWaiters != null)
+            {
+                for (int i = 0; i < allPredicateWaiters.Count; i++)
+                {
+                    PredicateWaiter pw = allPredicateWaiters[i];
+                    pw.SingleWaiter?.Tcs.TrySetException(err);
+                    pw.BatchTcs?.TrySetException(err);
+                }
             }
 
             _unsolicitedQueue?.Complete(err);

@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
+    <TargetFrameworks>net8.0;netstandard2.0;net462;net40</TargetFrameworks>
     <PackageId>SerialForge.SerialPort</PackageId>
-    <Description>Async Stream-based System.IO.Ports transport adapter for SerialForge (avoids SerialPort.DataReceived pitfalls).</Description>
-    <PackageTags>serial;serialport;uart;rs232;rs485;transport;serialforge</PackageTags>
+    <Description>SerialPort transport adapter for SerialForge (BaseStream.ReadAsync on .NET 8 / Standard 2.0; XP-safe event-signaled pull transport on .NET Framework 4.0).</Description>
+    <PackageTags>serial;serialport;uart;rs232;rs485;transport;serialforge;net40</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
@@ -13,6 +13,17 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SerialForge.Core\SerialForge.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0' or '$(TargetFramework)' == 'netstandard2.0'">
     <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != 'net40'">
+    <Compile Remove="Net40\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net40'">
+    <Compile Remove="SerialPortTransport.cs" />
   </ItemGroup>
 </Project>

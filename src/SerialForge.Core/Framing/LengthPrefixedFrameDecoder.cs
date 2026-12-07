@@ -1,6 +1,7 @@
 using System;
 using SerialForge.Core.Buffers;
 using SerialForge.Core.Checksums;
+using SerialForge.Core.Compat;
 
 namespace SerialForge.Core.Framing
 {
@@ -8,10 +9,10 @@ namespace SerialForge.Core.Framing
     public sealed class LengthPrefixedOptions
     {
         /// <summary>Optional sync header bytes required at the start of every frame.</summary>
-        public byte[] SyncHeader { get; set; } = Array.Empty<byte>();
+        public byte[] SyncHeader { get; set; } = ArrayCompat.EmptyBytes;
 
         /// <summary>Optional fixed trailer bytes expected at the end of every frame.</summary>
-        public byte[] Trailer { get; set; } = Array.Empty<byte>();
+        public byte[] Trailer { get; set; } = ArrayCompat.EmptyBytes;
 
         /// <summary>Zero-based byte offset of the length field within the wire frame.</summary>
         public int LengthFieldOffset { get; set; }
@@ -87,10 +88,10 @@ namespace SerialForge.Core.Framing
 
             _syncHeader = options.SyncHeader != null && options.SyncHeader.Length > 0
                 ? (byte[])options.SyncHeader.Clone()
-                : Array.Empty<byte>();
+                : ArrayCompat.EmptyBytes;
             _trailer = options.Trailer != null && options.Trailer.Length > 0
                 ? (byte[])options.Trailer.Clone()
-                : Array.Empty<byte>();
+                : ArrayCompat.EmptyBytes;
             _lengthFieldOffset = options.LengthFieldOffset;
             if (_syncHeader.Length > 0 && _lengthFieldOffset < _syncHeader.Length)
                 throw new ArgumentOutOfRangeException(nameof(options), "LengthFieldOffset cannot overlap SyncHeader.");
@@ -136,7 +137,7 @@ namespace SerialForge.Core.Framing
         }
 
         /// <inheritdoc />
-        public void Feed(ReadOnlySpan<byte> chunk, long nowMs, FrameCallback onFrame)
+        public void Feed(ReadOnlyByteSpan chunk, long nowMs, FrameCallback onFrame)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(LengthPrefixedFrameDecoder));
             if (onFrame == null) throw new ArgumentNullException(nameof(onFrame));
@@ -263,7 +264,7 @@ namespace SerialForge.Core.Framing
             return false;
         }
 
-        private long ReadRawLength(ReadOnlySpan<byte> framePrefix)
+        private long ReadRawLength(ReadOnlyByteSpan framePrefix)
         {
             switch (_lengthFieldSize)
             {

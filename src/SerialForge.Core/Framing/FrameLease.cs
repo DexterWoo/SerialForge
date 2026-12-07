@@ -1,7 +1,7 @@
 using System;
-using System.Buffers;
 using System.Threading;
 using SerialForge.Core.Buffers;
+using SerialForge.Core.Compat;
 
 namespace SerialForge.Core.Framing
 {
@@ -51,33 +51,33 @@ namespace SerialForge.Core.Framing
         public bool IsValid => Anomaly == FrameAnomaly.None;
 
         /// <summary>Gets whether this lease has already been disposed.</summary>
-        public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+        public bool IsDisposed => VolatileCompat.Read(ref _disposed) != 0;
 
         /// <summary>Gets the leased raw wire bytes.</summary>
-        public ReadOnlyMemory<byte> RawWire
+        public ReadOnlyByteMemory RawWire
         {
             get
             {
                 byte[] buf = GetAliveBuffer();
-                return _rawLength == 0 ? ReadOnlyMemory<byte>.Empty : new ReadOnlyMemory<byte>(buf, 0, _rawLength);
+                return _rawLength == 0 ? ReadOnlyByteMemory.Empty : new ReadOnlyByteMemory(buf, 0, _rawLength);
             }
         }
 
         /// <summary>Gets the leased decoded frame bytes.</summary>
-        public ReadOnlyMemory<byte> Frame
+        public ReadOnlyByteMemory Frame
         {
             get
             {
                 byte[] buf = GetAliveBuffer();
-                return _frameLength == 0 ? ReadOnlyMemory<byte>.Empty : new ReadOnlyMemory<byte>(buf, _frameOffset, _frameLength);
+                return _frameLength == 0 ? ReadOnlyByteMemory.Empty : new ReadOnlyByteMemory(buf, _frameOffset, _frameLength);
             }
         }
 
         /// <summary>Gets a span view over <see cref="RawWire"/>.</summary>
-        public ReadOnlySpan<byte> RawWireSpan => RawWire.Span;
+        public ReadOnlyByteSpan RawWireSpan => RawWire.Span;
 
         /// <summary>Gets a span view over <see cref="Frame"/>.</summary>
-        public ReadOnlySpan<byte> FrameSpan => Frame.Span;
+        public ReadOnlyByteSpan FrameSpan => Frame.Span;
 
         /// <summary>Creates a sequential <see cref="FrameReader"/> over <see cref="FrameSpan"/>.</summary>
         public FrameReader CreateReader(Endianness endianness = Endianness.Little) =>
@@ -110,7 +110,7 @@ namespace SerialForge.Core.Framing
                 if (frame.IsEmpty)
                 {
                     return new FrameLease(
-                        Array.Empty<byte>(),
+                        ArrayCompat.EmptyBytes,
                         fromPool: false,
                         rawLength: 0,
                         frameOffset: 0,
@@ -137,7 +137,7 @@ namespace SerialForge.Core.Framing
             if (total == 0)
             {
                 return new FrameLease(
-                    Array.Empty<byte>(),
+                    ArrayCompat.EmptyBytes,
                     fromPool: false,
                     rawLength: 0,
                     frameOffset: 0,
@@ -161,7 +161,7 @@ namespace SerialForge.Core.Framing
                 view.EscapeCount);
         }
 
-        /// <summary>Thread-safely returns the rented buffer to <see cref="ArrayPool{T}.Shared"/> at most once.</summary>
+        /// <summary>Thread-safely returns the rented buffer to the shared array pool at most once.</summary>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -177,9 +177,9 @@ namespace SerialForge.Core.Framing
 
         private byte[] GetAliveBuffer()
         {
-            if (Volatile.Read(ref _disposed) != 0)
+            if (VolatileCompat.Read(ref _disposed) != 0)
                 throw new ObjectDisposedException(nameof(FrameLease));
-            return _buffer ?? Array.Empty<byte>();
+            return _buffer ?? ArrayCompat.EmptyBytes;
         }
     }
 }

@@ -1,5 +1,5 @@
 using System;
-using System.Buffers;
+using SerialForge.Core.Compat;
 
 namespace SerialForge.Core.Buffers
 {
@@ -30,7 +30,7 @@ namespace SerialForge.Core.Buffers
             TryFromHexCore(hex, out bytes, out _);
 
         /// <summary>Formats a byte span as uppercase hex separated by <paramref name="separator"/>.</summary>
-        public static string ToHex(ReadOnlySpan<byte> bytes, string separator = "-")
+        public static string ToHex(ReadOnlyByteSpan bytes, string separator = "-")
         {
             if (bytes.IsEmpty) return string.Empty;
             separator ??= string.Empty;
@@ -65,7 +65,7 @@ namespace SerialForge.Core.Buffers
         {
             if (string.IsNullOrWhiteSpace(hex))
             {
-                bytes = Array.Empty<byte>();
+                bytes = ArrayCompat.EmptyBytes;
                 error = null;
                 return true;
             }
@@ -87,7 +87,7 @@ namespace SerialForge.Core.Buffers
                 }
                 else if (c != '-' && c != ':' && !char.IsWhiteSpace(c))
                 {
-                    bytes = Array.Empty<byte>();
+                    bytes = ArrayCompat.EmptyBytes;
                     error = $"Invalid hex character '{c}' in '{hex}'.";
                     return false;
                 }
@@ -95,14 +95,14 @@ namespace SerialForge.Core.Buffers
 
             if ((nibbleCount & 1) != 0)
             {
-                bytes = Array.Empty<byte>();
+                bytes = ArrayCompat.EmptyBytes;
                 error = $"Hex input '{hex}' has an odd nibble count ({nibbleCount}).";
                 return false;
             }
 
             if (nibbleCount == 0)
             {
-                bytes = Array.Empty<byte>();
+                bytes = ArrayCompat.EmptyBytes;
                 error = null;
                 return true;
             }

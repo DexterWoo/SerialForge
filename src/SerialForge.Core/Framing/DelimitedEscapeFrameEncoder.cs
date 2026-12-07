@@ -34,7 +34,7 @@ namespace SerialForge.Core.Framing
         }
 
         /// <inheritdoc />
-        public int Encode(ReadOnlySpan<byte> payload, Span<byte> destination)
+        public int Encode(ReadOnlyByteSpan payload, ByteSpan destination)
         {
             int pos = 0;
             destination[pos++] = _policy.StartByte;
@@ -47,12 +47,13 @@ namespace SerialForge.Core.Framing
             int checksumWidth = ChecksumAlgorithms.GetByteWidth(_appendChecksum);
             if (checksumWidth > 0)
             {
-                Span<byte> chkBytes = stackalloc byte[4];
-                var chkSlice = chkBytes.Slice(0, checksumWidth);
-                ChecksumAlgorithms.Write(_appendChecksum, payload, chkSlice, _checksumEndianness);
+                uint checksum = ChecksumAlgorithms.ComputeUInt32(_appendChecksum, payload);
                 for (int i = 0; i < checksumWidth; i++)
                 {
-                    WriteStuffedByte(chkSlice[i], destination, ref pos);
+                    WriteStuffedByte(
+                        ChecksumAlgorithms.GetWireByte(checksum, checksumWidth, i, _checksumEndianness),
+                        destination,
+                        ref pos);
                 }
             }
 
@@ -60,7 +61,7 @@ namespace SerialForge.Core.Framing
             return pos;
         }
 
-        private void WriteStuffedByte(byte raw, Span<byte> destination, ref int pos)
+        private void WriteStuffedByte(byte raw, ByteSpan destination, ref int pos)
         {
             if (_policy.TryEncode(raw, out byte prefix, out byte token))
             {

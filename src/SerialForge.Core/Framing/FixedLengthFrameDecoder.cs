@@ -1,5 +1,6 @@
 using System;
 using SerialForge.Core.Checksums;
+using SerialForge.Core.Compat;
 
 namespace SerialForge.Core.Framing
 {
@@ -10,7 +11,7 @@ namespace SerialForge.Core.Framing
         public int FrameLength { get; set; }
 
         /// <summary>Optional sync header bytes required at the start of every frame.</summary>
-        public byte[] SyncHeader { get; set; } = Array.Empty<byte>();
+        public byte[] SyncHeader { get; set; } = ArrayCompat.EmptyBytes;
 
         /// <summary>Inter-byte timeout in milliseconds before flushing a partial frame (0 disables).</summary>
         public int InterByteTimeoutMs { get; set; } = 250;
@@ -55,7 +56,7 @@ namespace SerialForge.Core.Framing
 
             _syncHeader = options.SyncHeader != null && options.SyncHeader.Length > 0
                 ? (byte[])options.SyncHeader.Clone()
-                : Array.Empty<byte>();
+                : ArrayCompat.EmptyBytes;
 
             if (_syncHeader.Length > options.FrameLength)
                 throw new ArgumentOutOfRangeException(nameof(options), "SyncHeader cannot exceed FrameLength.");
@@ -91,7 +92,7 @@ namespace SerialForge.Core.Framing
         }
 
         /// <inheritdoc />
-        public void Feed(ReadOnlySpan<byte> chunk, long nowMs, FrameCallback onFrame)
+        public void Feed(ReadOnlyByteSpan chunk, long nowMs, FrameCallback onFrame)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(FixedLengthFrameDecoder));
             if (onFrame == null) throw new ArgumentNullException(nameof(onFrame));

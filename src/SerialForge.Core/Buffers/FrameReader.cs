@@ -7,17 +7,21 @@ namespace SerialForge.Core.Buffers
     public delegate TResponse FrameReaderDecoder<out TResponse>(ref FrameReader reader);
 
     /// <summary>
-    /// Stack-only sequential cursor over a <see cref="ReadOnlySpan{T}"/> frame or payload.
+    /// Sequential cursor over a byte span frame or payload.
     /// Eliminates manual byte-offset arithmetic with zero heap allocation.
     /// </summary>
+#if NET40
+    public struct FrameReader
+#else
     public ref struct FrameReader
+#endif
     {
-        private readonly ReadOnlySpan<byte> _span;
+        private readonly ReadOnlyByteSpan _span;
         private readonly Endianness _endianness;
         private int _pos;
 
         /// <summary>Initializes a sequential reader over <paramref name="span"/> with default byte order <paramref name="endianness"/>.</summary>
-        public FrameReader(ReadOnlySpan<byte> span, Endianness endianness = Endianness.Little)
+        public FrameReader(ReadOnlyByteSpan span, Endianness endianness = Endianness.Little)
         {
             _span = span;
             _endianness = endianness;
@@ -37,10 +41,10 @@ namespace SerialForge.Core.Buffers
         public Endianness Endianness => _endianness;
 
         /// <summary>Gets the underlying full span.</summary>
-        public ReadOnlySpan<byte> Span => _span;
+        public ReadOnlyByteSpan Span => _span;
 
         /// <summary>Gets the unread slice starting at <see cref="Position"/>.</summary>
-        public ReadOnlySpan<byte> RemainingSpan => _span.Slice(_pos);
+        public ReadOnlyByteSpan RemainingSpan => _span.Slice(_pos);
 
         /// <summary>Moves <see cref="Position"/> to <paramref name="offset"/>.</summary>
         public void Seek(int offset)
@@ -345,7 +349,7 @@ namespace SerialForge.Core.Buffers
         }
 
         /// <summary>Slices and consumes <paramref name="length"/> bytes from the current position.</summary>
-        public ReadOnlySpan<byte> ReadBytes(int length)
+        public ReadOnlyByteSpan ReadBytes(int length)
         {
             if (length < 0 || length > Remaining)
                 throw new ArgumentOutOfRangeException(nameof(length), $"Cannot read {length}B at offset {_pos} (remaining {Remaining}B).");
@@ -355,7 +359,7 @@ namespace SerialForge.Core.Buffers
         }
 
         /// <summary>Attempts to slice and consume <paramref name="length"/> bytes.</summary>
-        public bool TryReadBytes(int length, out ReadOnlySpan<byte> bytes)
+        public bool TryReadBytes(int length, out ReadOnlyByteSpan bytes)
         {
             if (length >= 0 && length <= Remaining)
             {
@@ -363,7 +367,7 @@ namespace SerialForge.Core.Buffers
                 _pos += length;
                 return true;
             }
-            bytes = ReadOnlySpan<byte>.Empty;
+            bytes = ReadOnlyByteSpan.Empty;
             return false;
         }
 

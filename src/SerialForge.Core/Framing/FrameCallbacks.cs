@@ -9,5 +9,8 @@ namespace SerialForge.Core.Framing
     public delegate TResponse FrameViewDecoder<out TResponse>(in FrameView frame);
 
     /// <summary>Encodes custom TX wire bytes directly into a caller-supplied destination span.</summary>
-    public delegate void CustomFrameEncoder<TState>(in TState state, Span<byte> destination);
+    public delegate void CustomFrameEncoder<TState>(in TState state, ByteSpan destination);
+
+    /// <summary>Evaluates whether a decoded <see cref="FrameView"/> satisfies a per-request matching or termination rule.</summary>
+    public delegate bool FramePredicate(in FrameView frame);
 }

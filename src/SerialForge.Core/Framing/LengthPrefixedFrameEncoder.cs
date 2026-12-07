@@ -1,6 +1,7 @@
 using System;
 using SerialForge.Core.Buffers;
 using SerialForge.Core.Checksums;
+using SerialForge.Core.Compat;
 
 namespace SerialForge.Core.Framing
 {
@@ -30,10 +31,10 @@ namespace SerialForge.Core.Framing
 
             _syncHeader = options.SyncHeader != null && options.SyncHeader.Length > 0
                 ? (byte[])options.SyncHeader.Clone()
-                : Array.Empty<byte>();
+                : ArrayCompat.EmptyBytes;
             _trailer = options.Trailer != null && options.Trailer.Length > 0
                 ? (byte[])options.Trailer.Clone()
-                : Array.Empty<byte>();
+                : ArrayCompat.EmptyBytes;
             _lengthFieldOffset = options.LengthFieldOffset;
             if (_syncHeader.Length > 0 && _lengthFieldOffset < _syncHeader.Length)
                 throw new ArgumentOutOfRangeException(nameof(options), "LengthFieldOffset cannot overlap SyncHeader.");
@@ -54,7 +55,7 @@ namespace SerialForge.Core.Framing
         public int GetMaxEncodedLength(int payloadLength) => _prefixSize + payloadLength + _trailingChecksumWidth + _trailer.Length;
 
         /// <inheritdoc />
-        public int Encode(ReadOnlySpan<byte> payload, Span<byte> destination)
+        public int Encode(ReadOnlyByteSpan payload, ByteSpan destination)
         {
             int totalLength = _prefixSize + payload.Length + _trailingChecksumWidth + _trailer.Length;
             if (totalLength > _maxFrameLength)
@@ -101,7 +102,7 @@ namespace SerialForge.Core.Framing
 
             if (_trailer.Length > 0)
             {
-                _trailer.CopyTo(frame.Slice(totalLength - _trailer.Length, _trailer.Length));
+                _trailer.AsSpan().CopyTo(frame.Slice(totalLength - _trailer.Length, _trailer.Length));
             }
 
             if (_checksum.HasValue)

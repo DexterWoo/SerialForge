@@ -4,7 +4,7 @@ using SerialForge.Core.Buffers;
 namespace SerialForge.Core.Checksums
 {
     /// <summary>Custom checksum validator delegate invoked over a decoded frame span.</summary>
-    public delegate bool FrameChecksumVerifier(ReadOnlySpan<byte> frame);
+    public delegate bool FrameChecksumVerifier(ReadOnlyByteSpan frame);
 
     /// <summary>
     /// Describes a checksum/CRC calculation region and target location within a frame.
@@ -98,7 +98,7 @@ namespace SerialForge.Core.Checksums
             new ChecksumSpec(ChecksumAlgorithm.Crc32, startOffset, length, targetOffset, endianness);
 
         /// <summary>Computes the checksum and writes it into <paramref name="frame"/> at <see cref="TargetOffset"/>.</summary>
-        public void Apply(Span<byte> frame)
+        public void Apply(ByteSpan frame)
         {
             if (Algorithm == ChecksumAlgorithm.None) return;
             int width = ByteWidth;
@@ -114,7 +114,7 @@ namespace SerialForge.Core.Checksums
         }
 
         /// <summary>Verifies that <paramref name="frame"/> matches this checksum specification.</summary>
-        public bool Verify(ReadOnlySpan<byte> frame)
+        public bool Verify(ReadOnlyByteSpan frame)
         {
             if (Algorithm == ChecksumAlgorithm.None) return true;
             int width = ByteWidth;

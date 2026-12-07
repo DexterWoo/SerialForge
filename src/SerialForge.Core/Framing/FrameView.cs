@@ -4,18 +4,22 @@ using SerialForge.Core.Buffers;
 namespace SerialForge.Core.Framing
 {
     /// <summary>
-    /// Stack-confined zero-allocation view of a decoded or anomalous frame valid only for the duration of a callback.
+    /// Zero-allocation view of a decoded or anomalous frame valid only for the duration of a callback.
     /// Call <see cref="ToLease"/> to promote ownership safely across async boundaries.
     /// </summary>
+#if NET40
+    public readonly struct FrameView
+#else
     public readonly ref struct FrameView
+#endif
     {
-        private readonly ReadOnlySpan<byte> _rawWire;
-        private readonly ReadOnlySpan<byte> _frame;
+        private readonly ReadOnlyByteSpan _rawWire;
+        private readonly ReadOnlyByteSpan _frame;
         private readonly bool _hasDistinctRawWire;
 
         /// <summary>Creates a <see cref="FrameView"/> where decoded frame bytes match the raw wire bytes.</summary>
         public FrameView(
-            ReadOnlySpan<byte> frame,
+            ReadOnlyByteSpan frame,
             FrameAnomaly anomaly = FrameAnomaly.None,
             byte anomalyDetail = 0,
             int escapeCount = 0)
@@ -30,8 +34,8 @@ namespace SerialForge.Core.Framing
 
         /// <summary>Creates a <see cref="FrameView"/> with separate raw wire bytes and unescaped/decoded frame bytes.</summary>
         public FrameView(
-            ReadOnlySpan<byte> rawWire,
-            ReadOnlySpan<byte> frame,
+            ReadOnlyByteSpan rawWire,
+            ReadOnlyByteSpan frame,
             FrameAnomaly anomaly = FrameAnomaly.None,
             byte anomalyDetail = 0,
             int escapeCount = 0)
@@ -45,10 +49,10 @@ namespace SerialForge.Core.Framing
         }
 
         /// <summary>Gets the raw wire bytes captured before unescaping or delimiter stripping.</summary>
-        public ReadOnlySpan<byte> RawWire => _rawWire;
+        public ReadOnlyByteSpan RawWire => _rawWire;
 
         /// <summary>Gets the decoded logical frame bytes.</summary>
-        public ReadOnlySpan<byte> Frame => _frame;
+        public ReadOnlyByteSpan Frame => _frame;
 
         /// <summary>Gets the anomaly classification, or <see cref="FrameAnomaly.None"/> when valid.</summary>
         public FrameAnomaly Anomaly { get; }
