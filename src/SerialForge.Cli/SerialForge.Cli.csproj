@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>serialforge</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PublishAot Condition="'$(AotPublish)' == 'true'">true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SerialForge.Core\SerialForge.Core.csproj" />
+    <ProjectReference Include="..\SerialForge.SerialPort\SerialForge.SerialPort.csproj" />
+    <ProjectReference Include="..\SerialForge.Diagnostics\SerialForge.Diagnostics.csproj" />
+  </ItemGroup>
+</Project>

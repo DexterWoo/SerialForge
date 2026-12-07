@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
+    <PackageId>SerialForge.SerialPort</PackageId>
+    <Description>Async Stream-based System.IO.Ports transport adapter for SerialForge (avoids SerialPort.DataReceived pitfalls).</Description>
+    <PackageTags>serial;serialport;uart;rs232;rs485;transport;serialforge</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SerialForge.Core\SerialForge.Core.csproj" />
+    <PackageReference Include="System.IO.Ports" Version="8.0.0" />
+  </ItemGroup>
+</Project>

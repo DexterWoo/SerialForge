@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet restore SerialForge.sln
+      - run: dotnet build SerialForge.sln -c Release --no-restore
+      - run: dotnet test SerialForge.sln -c Release --no-build --verbosity normal
+      - run: dotnet run --project examples/SerialForge.Examples -c Release --no-build
+      - run: dotnet pack SerialForge.sln -c Release --no-build -o artifacts/nupkg
+
+  nativeaot-verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+            exe: SerialForge.Examples
+          - os: windows-latest
+            rid: win-x64
+            exe: SerialForge.Examples.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet publish examples/SerialForge.Examples/SerialForge.Examples.csproj -c Release -r ${{ matrix.rid }} -p:AotPublish=true -o aot-out
+      - run: ./aot-out/${{ matrix.exe }}
+
+  linux-pty-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install socat
+        run: sudo apt-get update && sudo apt-get install -y socat
+      - name: Build solution
+        run: dotnet build SerialForge.sln -c Release
+      - name: Run real SerialPortTransport integration test over virtual PTY pair
+        run: |
+          PTY_DIR=$(mktemp -d)
+          socat -d -d pty,raw,echo=0,link="$PTY_DIR/ttyA" pty,raw,echo=0,link="$PTY_DIR/ttyB" &
+          SOCAT_PID=$!
+          trap "kill $SOCAT_PID 2>/dev/null || true; rm -rf $PTY_DIR" EXIT
+          for i in $(seq 1 30); do
+            [ -e "$PTY_DIR/ttyA" ] && [ -e "$PTY_DIR/ttyB" ] && break
+            sleep 0.1
+          done
+          SERIALFORGE_PTY_A="$PTY_DIR/ttyA" SERIALFORGE_PTY_B="$PTY_DIR/ttyB" \
+            dotnet test tests/SerialForge.Tests/SerialForge.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~SerialPortPty" --verbosity normal

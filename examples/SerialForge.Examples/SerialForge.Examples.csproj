@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <PublishAot Condition="'$(AotPublish)' == 'true'">true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SerialForge.Core\SerialForge.Core.csproj" />
+    <ProjectReference Include="..\..\src\SerialForge.Tcp\SerialForge.Tcp.csproj" />
+    <ProjectReference Include="..\..\src\SerialForge.Diagnostics\SerialForge.Diagnostics.csproj" />
+  </ItemGroup>
+</Project>
