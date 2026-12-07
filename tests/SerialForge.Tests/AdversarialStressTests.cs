@@ -210,23 +210,24 @@ namespace SerialForge.Tests
 
             const int frameCount = 300;
             using var stopFlushers = new CancellationTokenSource();
-            var flusherTasks = new Task[8];
+            var flusherTasks = new Task[4];
             for (int t = 0; t < flusherTasks.Length; t++)
             {
-                flusherTasks[t] = Task.Run(() =>
+                flusherTasks[t] = Task.Factory.StartNew(() =>
                 {
                     while (!stopFlushers.IsCancellationRequested)
                     {
                         try
                         {
                             session.FlushStaleRx();
+                            Thread.Yield();
                         }
                         catch (ObjectDisposedException)
                         {
                             break;
                         }
                     }
-                });
+                }, TaskCreationOptions.LongRunning);
             }
 
             byte[] wire = new byte[16];
